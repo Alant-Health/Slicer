@@ -78,6 +78,14 @@ def is_macho(path):
         return False
 
 
+def run_tool(command):
+    """Suppress routine tool output but include the native diagnostic on failure."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f"{error}\n{error.stderr.strip()}") from None
+
+
 def scan(path):
     """Parse a single ``otool -l`` into (loads, rpaths, install_id).
 
@@ -85,8 +93,7 @@ def scan(path):
     one ``otool`` invocation per binary instead of the three (``-L``/``-D``/``-l``)
     the equivalent separate queries would need.
     """
-    out = subprocess.run(["otool", "-l", path],
-                         capture_output=True, text=True, check=True).stdout
+    out = run_tool(["otool", "-l", path])
     loads, rpaths, install_id = [], [], None
     command = None
     for line in out.splitlines():
@@ -138,8 +145,7 @@ def is_executable_macho(path):
     """True for a Mach-O main executable (MH_EXECUTE) -- a binary that can be
     launched on its own and so must carry its own run-path for @rpath to resolve.
     """
-    out = subprocess.run(["file", "-b", path],
-                         capture_output=True, text=True, check=True).stdout
+    out = run_tool(["file", "-b", path])
     return "Mach-O" in out and "executable" in out
 
 
@@ -362,8 +368,7 @@ def close_deps(app, search_dirs, lib_subdir, ignored=()):
             args += ["-change", old_ref, new_ref]
         if not args:
             return
-        subprocess.run(["install_name_tool"] + args + [path],
-                       capture_output=True, check=True)
+        run_tool(["install_name_tool"] + args + [path])
 
     targets = set(id_resets) | set(changes)
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as executor:
@@ -397,8 +402,7 @@ def fix_executable_rpaths(app, ignored=()):
             wanted = "@loader_path" if relative == "." else "@loader_path/" + relative
             if wanted.rstrip("/") in [entry.rstrip("/") for entry in rpaths]:
                 continue
-            subprocess.run(["install_name_tool", "-add_rpath", wanted, path],
-                           capture_output=True, check=True)
+            run_tool(["install_name_tool", "-add_rpath", wanted, path])
             fixed += 1
     print("SlicerBundleCloseDeps: added a bundle-relative run-path to %d executables" % fixed)
     return fixed
@@ -422,8 +426,7 @@ def strip_external_rpaths(app, ignored=()):
                 continue
             if os.path.commonpath([os.path.realpath(entry), contents_real]) == contents_real:
                 continue
-            subprocess.run(["install_name_tool", "-delete_rpath", entry, path],
-                           capture_output=True, check=True)
+            run_tool(["install_name_tool", "-delete_rpath", entry, path])
             removed += 1
         return removed
 

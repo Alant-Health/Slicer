@@ -230,11 +230,8 @@ class NativeBundleTest(PackageFixture):
         self.compile(self.entry, "int dependency(void); int main(void) { return dependency(); }",
                      [str(library), "-Wl,-rpath," + str(sdk)])
 
-        try:
-            self.assertEqual(close.main(["--app", str(self.app), "--search-path", str(sdk),
-                                         "--lib-subdir", "lib/Slicer-5.13"]), 0)
-        except subprocess.CalledProcessError as error:
-            self.fail(f"{error.cmd}: {error.stderr.decode()}")
+        self.assertEqual(close.main(["--app", str(self.app), "--search-path", str(sdk),
+                                     "--lib-subdir", "lib/Slicer-5.13"]), 0)
         packaged_framework = self.contents / "Frameworks/QtFixture.framework"
         packaged_library = packaged_framework / "Versions/A/QtFixture"
         packaged_helper = packaged_framework / "Versions/A" / helper.relative_to(version)
