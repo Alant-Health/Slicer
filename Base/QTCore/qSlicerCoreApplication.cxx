@@ -487,6 +487,10 @@ void qSlicerCoreApplicationPrivate::init()
   // command-line (for example `--version` prints the version information and quits).
   q->handlePreApplicationCommandLineArguments();
 
+  // Qt invokes slots in connection order. Unload modules and flush their log
+  // messages before the Python handler connected in slicerqt.py closes.
+  q->connect(q, SIGNAL(aboutToQuit()), q, SLOT(onAboutToQuit()));
+
 #ifdef Slicer_USE_PYTHONQT
   if (!qSlicerCoreApplication::testAttribute(qSlicerCoreApplication::AA_DisablePython))
   {
@@ -623,8 +627,6 @@ void qSlicerCoreApplicationPrivate::init()
   {
     this->AppLogic->SetFontFileName(VTK_TIMES, viewsFontFileSerif.toStdString());
   }
-
-  q->connect(q, SIGNAL(aboutToQuit()), q, SLOT(onAboutToQuit()));
 }
 
 //-----------------------------------------------------------------------------

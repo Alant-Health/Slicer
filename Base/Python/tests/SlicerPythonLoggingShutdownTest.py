@@ -1,4 +1,4 @@
-"""Verify that a worker can log after aboutToQuit without entering Qt."""
+"""Keep cleanup messages in the application log and late workers out of Qt."""
 
 import json
 import os
@@ -25,6 +25,7 @@ def runChild(output, mode):
     logger.addHandler(otherHandler)
     gate, ready, done = threading.Event(), threading.Event(), threading.Event()
     beforeMessage = "Worker log before aboutToQuit"
+    cleanupMessage = "Log during module unloading"
     result = {"about_to_quit_count": 0, "ordinary_log_reached_qt": False}
 
     def worker():
@@ -34,10 +35,15 @@ def runChild(output, mode):
             logger.debug("Worker log after aboutToQuit")
             done.set()
 
+    def logContains(message):
+        model = slicer.app.errorLogModel()
+        return any(message in model.logEntryDescription(row) for row in range(model.logEntryCount()))
+
     def aboutToQuit():
         result["about_to_quit_count"] += 1
         if result["about_to_quit_count"] != 1:
             return
+        result["cleanup_log_reached_qt"] = logContains(cleanupMessage)
         if mode == "guarded":
             # A missing shutdown guard must fail this test before accessing Qt
             # objects whose lifetime is ending. Never reset this evidence.
@@ -48,9 +54,7 @@ def runChild(output, mode):
     def requestQuit():
         if ready.wait(5):
             slicer.app.processEvents()
-            model = slicer.app.errorLogModel()
-            result["ordinary_log_reached_qt"] = any(
-                beforeMessage in model.logEntryDescription(row) for row in range(model.logEntryCount()))
+            result["ordinary_log_reached_qt"] = logContains(beforeMessage)
         slicer.app.quit()
 
     def writeResult():
@@ -62,6 +66,9 @@ def runChild(output, mode):
 
     # Let Python finalization wait for the worker before recording its result.
     thread = threading.Thread(target=worker)
+    # The factory emits this signal even when --disable-modules leaves the list empty.
+    slicer.app.moduleManager().factoryManager().connect(
+        "modulesAboutToBeUnloaded(QStringList)", lambda names: logging.info(cleanupMessage))
     slicer.app.connect("aboutToQuit()", aboutToQuit)
     atexit.register(writeResult)
     thread.start()
@@ -80,7 +87,7 @@ def runParent(launcher):
             if process.returncode:
                 raise RuntimeError(f"Slicer exited with {process.returncode}\n{process.stdout}\n{process.stderr}")
             result = json.loads(output.read_text(encoding="utf-8"))
-            expected = {"about_to_quit_count": 1, "ordinary_log_reached_qt": True,
+            expected = {"about_to_quit_count": 1, "ordinary_log_reached_qt": True, "cleanup_log_reached_qt": True,
                         "worker_completed": True, "other_handler_received": True}
             if mode == "guarded":
                 expected.update(qt_output_reached=False, handler_error=False)
