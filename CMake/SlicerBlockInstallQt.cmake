@@ -58,13 +58,19 @@ set(QT_INSTALL_LIB_DIR ${Slicer_INSTALL_LIB_DIR})
         "Qt${CTK_QT_VERSION}::DesignerComponents"
         )
     else()
-      # Qt6 doesn't provide a CMake module for DesignerComponents
       find_package(Qt${CTK_QT_VERSION} REQUIRED COMPONENTS
         Designer
         )
       list(APPEND QT_LIBRARIES
         "Qt${CTK_QT_VERSION}::Designer"
         )
+      if(UNIX AND NOT APPLE)
+        # Newer Qt 6 SDKs expose Designer's shared dependency as a private target.
+        find_package(Qt${CTK_QT_VERSION} QUIET OPTIONAL_COMPONENTS DesignerComponentsPrivate)
+        if(TARGET Qt${CTK_QT_VERSION}::DesignerComponentsPrivate)
+          list(APPEND QT_LIBRARIES Qt${CTK_QT_VERSION}::DesignerComponentsPrivate)
+        endif()
+      endif()
     endif()
   endif()
 
@@ -83,6 +89,14 @@ set(QT_INSTALL_LIB_DIR ${Slicer_INSTALL_LIB_DIR})
       list(APPEND QT_LIBRARIES
         "Qt${CTK_QT_VERSION}::X11Extras"
         )
+    else()
+      # Recent Qt 6 versions split Quick and Multimedia dependencies into
+      # additional shared libraries. Older SDKs may not provide these targets.
+      foreach(component Concurrent QmlMeta QmlWorkerScript)
+        if(TARGET Qt${CTK_QT_VERSION}::${component})
+          list(APPEND QT_LIBRARIES Qt${CTK_QT_VERSION}::${component})
+        endif()
+      endforeach()
     endif()
 
     # XcbQpa
@@ -114,14 +128,8 @@ set(QT_INSTALL_LIB_DIR ${Slicer_INSTALL_LIB_DIR})
         COMPONENT Runtime)
     endif()
 
-    if(TARGET Qt5::Core)
-      set(_qt_version "${Qt5_VERSION_MAJOR}.${Qt5_VERSION_MINOR}.${Qt5_VERSION_PATCH}")
-    elseif(TARGET Qt6::Core)
-      set(_qt_version "${Qt6_VERSION_MAJOR}.${Qt6_VERSION_MINOR}.${Qt6_VERSION_PATCH}")
-    else()
-      message(FATAL_ERROR "Failed to locate target Qt5::Core or Qt6::Core")
-    endif()
-
+    set(_qt_version "${Qt${CTK_QT_VERSION}_VERSION_MAJOR}.${Qt${CTK_QT_VERSION}_VERSION_MINOR}.${Qt${CTK_QT_VERSION}_VERSION_PATCH}")
+    list(REMOVE_DUPLICATES QT_LIBRARIES)
     foreach(target ${QT_LIBRARIES})
       get_target_property(type ${target} TYPE)
       if(NOT type STREQUAL "SHARED_LIBRARY")
