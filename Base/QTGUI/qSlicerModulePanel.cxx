@@ -222,9 +222,9 @@ void qSlicerModulePanel::removeModule(qSlicerAbstractCoreModule* module)
 
   // emit moduleAboutToBeRemoved(moduleWidget->module());
 
-  // Remove widget from layout
-  // d->Layout->removeWidget(module);
-  scrollAreaLayout->takeAt(index);
+  // Release the layout item so Qt invalidates the new item's height-for-width
+  // cache when the module widget is reused and its contents change.
+  delete scrollAreaLayout->takeAt(index);
 
   moduleWidget->setVisible(false);
   moduleWidget->setParent(nullptr);
