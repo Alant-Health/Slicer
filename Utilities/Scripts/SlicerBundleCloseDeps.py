@@ -409,26 +409,31 @@ def fix_executable_rpaths(app, ignored=()):
 
 
 def strip_external_rpaths(app, ignored=()):
-    """Remove run-paths that point outside the bundle (build-tree or Homebrew
-    directories left over from linking). After the closure every dependency
-    resolves through a @loader_path-relative run-path, so these absolute entries
-    are dead weight -- and a lingering Qt directory could load a second copy of a
-    framework. Removing them also means the bundle names no build-machine path.
+    """Remove build-tree and Homebrew run-paths left over from linking.
+    Convert paths into the staged bundle to loader-relative paths so that
+    their libraries can still be found after the user moves the app.
     """
     contents_real = os.path.realpath(os.path.join(app, "Contents"))
 
     def strip(path):
         _loads, rpaths, _id = scan(path)
-        removed = 0
+        changed = 0
+        existing = {entry.rstrip("/") for entry in rpaths}
         # otool repeats a universal binary's run-paths for each architecture.
         for entry in dict.fromkeys(rpaths):
             if entry.startswith("@"):
                 continue
-            if os.path.commonpath([os.path.realpath(entry), contents_real]) == contents_real:
-                continue
-            run_tool(["install_name_tool", "-delete_rpath", entry, path])
-            removed += 1
-        return removed
+            target = os.path.realpath(entry)
+            args = ["-delete_rpath", entry]
+            if os.path.commonpath([target, contents_real]) == contents_real:
+                relative = os.path.relpath(target, os.path.dirname(os.path.realpath(path)))
+                replacement = "@loader_path" if relative == "." else "@loader_path/" + relative
+                if replacement not in existing:
+                    args = ["-rpath", entry, replacement]
+                    existing.add(replacement)
+            run_tool(["install_name_tool", *args, path])
+            changed += 1
+        return changed
 
     machos = []
     for directory, _dirs, files in os.walk(app):
@@ -439,9 +444,9 @@ def strip_external_rpaths(app, ignored=()):
             if is_macho(path):
                 machos.append(path)
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as executor:
-        removed = sum(executor.map(strip, machos))
-    print("SlicerBundleCloseDeps: removed %d external run-paths" % removed)
-    return removed
+        changed = sum(executor.map(strip, machos))
+    print("SlicerBundleCloseDeps: removed or relocated %d run-paths" % changed)
+    return changed
 
 
 def main(argv):

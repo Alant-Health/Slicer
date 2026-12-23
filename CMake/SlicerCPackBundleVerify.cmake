@@ -218,13 +218,14 @@ function(_bv_resolve dep loader_dir rpaths out_status)
     string(REGEX REPLACE "^@rpath/" "" _rest "${dep}")
     # Search the binary's own LC_RPATH entries, then the main executable's
     # run-path directories (see note where global_rpath_dirs is computed).
-    # A candidate inside the bundle wins over an earlier match outside it:
-    # leaked build-tree rpaths resolve on the packaging machine but not on a
-    # user machine, where dyld skips them and loads the bundled copy.
+    # Use only relocatable run-paths here, just as for the main executable.
+    # An absolute path into the staging directory disappears when the app moves.
     set(_dirs "")
     foreach(_rp IN LISTS rpaths)
-      _bv_expand_at("${_rp}" "${loader_dir}" _rpdir)
-      list(APPEND _dirs "${_rpdir}")
+      if(_rp MATCHES "^@")
+        _bv_expand_at("${_rp}" "${loader_dir}" _rpdir)
+        list(APPEND _dirs "${_rpdir}")
+      endif()
     endforeach()
     list(APPEND _dirs ${global_rpath_dirs})
     set(_first_outside "")
@@ -272,7 +273,8 @@ function(_bv_resolve dep loader_dir rpaths out_status)
   endif()
   get_filename_component(_rr "${_resolved}" REALPATH)
   string(FIND "${_rr}" "${app_real}/" _idx)
-  if(_idx EQUAL 0)
+  # An absolute install name still targets the original path after relocation.
+  if(_idx EQUAL 0 AND NOT dep MATCHES "^/")
     set(${out_status} "INSIDE" PARENT_SCOPE)
   else()
     set(${out_status} "OUTSIDE" PARENT_SCOPE)

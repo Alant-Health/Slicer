@@ -132,6 +132,16 @@ class BundleVerificationTest(PackageFixture):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("QtMissing", result.stdout + result.stderr)
 
+    def test_dependencies_must_resolve_without_the_staging_directory(self):
+        library = self.contents / "lib/vendor/libDependency.dylib"
+        self.binary(library)
+        for reference in ("@rpath/libDependency.dylib", str(library)):
+            with self.subTest(reference=reference):
+                self.binary(self.contents / "plugins/consumer.so", loads=[reference], rpaths=[str(library.parent)])
+                result = self.verify()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reference, result.stdout + result.stderr)
+
     def test_native_symlink_outside_bundle_fails(self):
         external = self.root / "Example.app.backup/external.dylib"
         self.binary(external)
@@ -194,6 +204,19 @@ class NativeBundleTest(PackageFixture):
         self.assertTrue(close.close_deps(str(self.app), [str(library.parent)], "lib/Slicer-5.13"))
         self.assertTrue(signer.sign_bundle(str(self.app), "-"))
         result = subprocess.run([str(self.entry)], check=False, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_absolute_run_path_works_after_moving_app(self):
+        library = self.contents / "lib/vendor/libDependency.dylib"
+        self.compile(library, "int dependency(void) { return 0; }",
+                     ["-dynamiclib", "-Wl,-install_name,@rpath/libDependency.dylib"])
+        self.compile(self.entry, "int dependency(void); int main(void) { return dependency(); }",
+                     [str(library), "-Wl,-rpath," + str(library.parent)])
+        self.assertEqual(close.main(["--app", str(self.app)]), 0)
+        self.assertTrue(signer.sign_bundle(str(self.app), "-"))
+        moved = self.app.rename(self.root / "Moved.app")
+        result = subprocess.run([str(moved / self.entry.relative_to(self.app))], check=False,
+                                capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_universal_framework_runs_after_complete_packaging(self):
