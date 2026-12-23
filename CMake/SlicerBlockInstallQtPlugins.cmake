@@ -35,6 +35,13 @@ if(NOT "${QT_PLUGINS_DIR}" STREQUAL "")
         list(APPEND qt_plugins ${p})
       endif()
     endforeach()
+    if(plugins_subdirectory STREQUAL "sqldrivers" AND plugins_pattern STREQUAL "*qsqlite")
+      # A debug DLL such as qsqlited.dll also matches the plugin glob.
+      list(FILTER qt_plugins INCLUDE REGEX "/(lib)?qsqlite[.](so|dylib|dll)$")
+      if(NOT qt_plugins)
+        message(FATAL_ERROR "Missing Qt SQLite driver in ${qt_plugins_dir}")
+      endif()
+    endif()
 
     foreach(qpi ${qt_plugins})
       get_filename_component(qpi_libname ${qpi} NAME)
