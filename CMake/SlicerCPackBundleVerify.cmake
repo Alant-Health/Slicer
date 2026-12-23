@@ -167,13 +167,15 @@ function(_bv_parse binary out_rpaths out_deps out_weak)
   execute_process(
     COMMAND "${OTOOL_EXECUTABLE}" -l "${binary}"
     OUTPUT_VARIABLE _out
-    ERROR_QUIET
+    ERROR_VARIABLE _error
     RESULT_VARIABLE _rv
     )
   set(_rpaths "")
   set(_deps "")
   set(_weak "")
-  if(_rv EQUAL 0)
+  if(NOT _rv EQUAL 0)
+    message(FATAL_ERROR "Could not inspect native binary ${binary}: ${_error}")
+  else()
     string(REPLACE "\n" ";" _lines "${_out}")
     set(_cur "")
     foreach(_ln IN LISTS _lines)
@@ -365,8 +367,12 @@ endforeach()
 # would report valid dependencies as missing.
 set(_real_macho_files "")
 foreach(_f IN LISTS macho_files)
-  get_filename_component(_f "${_f}" REALPATH)
-  list(APPEND _real_macho_files "${_f}")
+  get_filename_component(_real_file "${_f}" REALPATH)
+  string(FIND "${_real_file}" "${app_real}/" _inside)
+  if(NOT _inside EQUAL 0)
+    message(FATAL_ERROR "Native binary symlink points outside the bundle: ${_f}")
+  endif()
+  list(APPEND _real_macho_files "${_real_file}")
 endforeach()
 set(macho_files ${_real_macho_files})
 

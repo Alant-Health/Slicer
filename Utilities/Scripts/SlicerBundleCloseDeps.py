@@ -86,7 +86,7 @@ def scan(path):
     the equivalent separate queries would need.
     """
     out = subprocess.run(["otool", "-l", path],
-                         capture_output=True, text=True, check=False).stdout
+                         capture_output=True, text=True, check=True).stdout
     loads, rpaths, install_id = [], [], None
     command = None
     for line in out.splitlines():
@@ -139,7 +139,7 @@ def is_executable_macho(path):
     launched on its own and so must carry its own run-path for @rpath to resolve.
     """
     out = subprocess.run(["file", "-b", path],
-                         capture_output=True, text=True, check=False).stdout
+                         capture_output=True, text=True, check=True).stdout
     return "Mach-O" in out and "executable" in out
 
 
@@ -216,7 +216,7 @@ def close_deps(app, search_dirs, lib_subdir, ignored=()):
     contents_real = os.path.realpath(contents)
 
     def inside_bundle(path):
-        return os.path.realpath(path).startswith(contents_real)
+        return os.path.commonpath([os.path.realpath(path), contents_real]) == contents_real
 
     def bundle_machos(root):
         found = []
@@ -335,12 +335,9 @@ def close_deps(app, search_dirs, lib_subdir, ignored=()):
                 # Unresolvable (leave as-is).
                 continue
             if inside_bundle(source):
-                # Already internal. An @rpath or @loader_path reference resolves via
-                # the application's run-paths, so it is kept. A bare install name
-                # (for example "libPythonQt.dylib") is not searched in run-paths
-                # by dyld, only in DYLD_LIBRARY_PATH, so it is rewritten to @rpath
-                # to make the bundle work without the launcher's environment.
-                if ref.startswith("@") or ref.startswith("/"):
+                # Bare names depend on the launcher's environment, and absolute
+                # paths to the staged bundle break as soon as the app moves.
+                if ref.startswith("@"):
                     continue
                 target = source
             else:
@@ -351,7 +348,8 @@ def close_deps(app, search_dirs, lib_subdir, ignored=()):
                       "ignored library %s; its LC_ID_DYLIB is not reset, so dyld "
                       "may load a separate copy instead of coalescing it" % target)
                 ignored_redirects_warned.add(target)
-            new_ref = "@rpath/" + os.path.relpath(target, contents)
+            # Resolve directory aliases on both sides (e.g. /var and /private/var).
+            new_ref = "@rpath/" + os.path.relpath(os.path.realpath(target), contents_real)
             if new_ref != ref:
                 changes.setdefault(current, []).append((ref, new_ref))
 
@@ -365,7 +363,7 @@ def close_deps(app, search_dirs, lib_subdir, ignored=()):
         if not args:
             return
         subprocess.run(["install_name_tool"] + args + [path],
-                       capture_output=True, check=False)
+                       capture_output=True, check=True)
 
     targets = set(id_resets) | set(changes)
     with ThreadPoolExecutor(max_workers=os.cpu_count()) as executor:
@@ -400,7 +398,7 @@ def fix_executable_rpaths(app, ignored=()):
             if wanted.rstrip("/") in [entry.rstrip("/") for entry in rpaths]:
                 continue
             subprocess.run(["install_name_tool", "-add_rpath", wanted, path],
-                           capture_output=True, check=False)
+                           capture_output=True, check=True)
             fixed += 1
     print("SlicerBundleCloseDeps: added a bundle-relative run-path to %d executables" % fixed)
     return fixed
@@ -418,13 +416,14 @@ def strip_external_rpaths(app, ignored=()):
     def strip(path):
         _loads, rpaths, _id = scan(path)
         removed = 0
-        for entry in rpaths:
+        # otool repeats a universal binary's run-paths for each architecture.
+        for entry in dict.fromkeys(rpaths):
             if entry.startswith("@"):
                 continue
-            if os.path.realpath(entry).startswith(contents_real):
+            if os.path.commonpath([os.path.realpath(entry), contents_real]) == contents_real:
                 continue
             subprocess.run(["install_name_tool", "-delete_rpath", entry, path],
-                           capture_output=True, check=False)
+                           capture_output=True, check=True)
             removed += 1
         return removed
 
